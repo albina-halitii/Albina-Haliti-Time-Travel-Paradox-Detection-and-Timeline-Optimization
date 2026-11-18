@@ -73,63 +73,77 @@ private:
     double minimumCost;
     std::vector<int> bestEdges;
 
-    void search(
-        const Graph& graph,
-        const std::vector<int>& activeEdges,
-        int position,
-        std::vector<int>& selectedEdges,
-        double currentCost
-    ) {
+    
+void search(
+    const Graph& graph,
+    std::vector<int>& selectedEdges,
+    double currentCost
+) {
 
-        // Calculate the lower bound of the remaining repair cost
-double lowerBound = calculateLowerBound(graph);
+    // Check whether the current graph contains a cycle
+    ParadoxDetector detector;
 
-// Prune branches that cannot produce a better solution
-if (currentCost + lowerBound >= minimumCost) {
-    return;
-}
-
-        // Check whether every cycle has been removed
-        ParadoxDetector detector;
-
-        if (!detector.detectCycle(graph)) {
+    if (!detector.detectCycle(graph)) {
+        if (currentCost < minimumCost) {
             minimumCost = currentCost;
             bestEdges = selectedEdges;
-            return;
         }
+        return;
+    }
 
-        // No more edges available
-        if (position >= static_cast<int>(activeEdges.size())) {
-            return;
+    // Calculate the lower bound of the remaining repair cost
+    double lowerBound = calculateLowerBound(graph);
+
+    // Prune branches that cannot produce a better solution
+    if (currentCost + lowerBound >= minimumCost) {
+        return;
+    }
+
+    // Get the detected cycle
+    const std::vector<int>& cycle =
+        detector.getDetectedCycle();
+
+    const auto& edges = graph.getEdges();
+
+    // Collect the active edges belonging to this cycle
+    std::vector<int> cycleEdges;
+
+    for (int i = 0; i < static_cast<int>(cycle.size()) - 1; i++) {
+
+        int source = cycle[i];
+        int destination = cycle[i + 1];
+
+        for (int j = 0; j < static_cast<int>(edges.size()); j++) {
+
+            if (edges[j].active &&
+                edges[j].source == source &&
+                edges[j].destination == destination) {
+
+                cycleEdges.push_back(j);
+            }
         }
+    }
 
-        // Option 1: Remove the current edge
-        int edgeIndex = activeEdges[position];
+    // Branch only on edges belonging to the detected cycle
+    for (int edgeIndex : cycleEdges) {
 
         Graph modifiedGraph = graph;
+
+        // Remove the selected edge
         modifiedGraph.deactivateEdge(edgeIndex);
 
         selectedEdges.push_back(edgeIndex);
 
         search(
             modifiedGraph,
-            activeEdges,
-            position + 1,
             selectedEdges,
-            currentCost + graph.getEdges()[edgeIndex].modificationCost
+            currentCost + edges[edgeIndex].modificationCost
         );
 
         selectedEdges.pop_back();
-
-        // Option 2: Keep the current edge
-        search(
-            graph,
-            activeEdges,
-            position + 1,
-            selectedEdges,
-            currentCost
-        );
     }
+}
+
 
 public:
     std::vector<Repair> findBestRepairs(const Graph& graph) {
@@ -139,23 +153,15 @@ public:
 
         std::vector<int> activeEdges;
 
-        const auto& edges = graph.getEdges();
+       const auto& edges = graph.getEdges();
 
-        for (int i = 0; i < static_cast<int>(edges.size()); i++) {
-            if (edges[i].active) {
-                activeEdges.push_back(i);
-            }
-        }
+std::vector<int> selectedEdges;
 
-        std::vector<int> selectedEdges;
-
-        search(
-            graph,
-            activeEdges,
-            0,
-            selectedEdges,
-            0.0
-        );
+search(
+    graph,
+    selectedEdges,
+    0.0
+);
 
         std::vector<Repair> repairs;
 
