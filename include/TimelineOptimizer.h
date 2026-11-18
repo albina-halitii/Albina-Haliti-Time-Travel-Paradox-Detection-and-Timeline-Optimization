@@ -12,6 +12,64 @@
 
 class TimelineOptimizer {
 private:
+
+    // Calculate a lower bound using edge-disjoint cycles
+    double calculateLowerBound(const Graph& graph) {
+
+        Graph temporaryGraph = graph;
+
+        double lowerBound = 0.0;
+
+        ParadoxDetector detector;
+
+        while (detector.detectCycle(temporaryGraph)) {
+
+            const std::vector<int>& cycle =
+                detector.getDetectedCycle();
+
+            const auto& edges = temporaryGraph.getEdges();
+
+            double cheapestCost =
+                std::numeric_limits<double>::max();
+
+            std::vector<int> cycleEdges;
+
+            // Find all edges belonging to the detected cycle
+            for (int i = 0; i < static_cast<int>(cycle.size()) - 1; i++) {
+
+                int source = cycle[i];
+                int destination = cycle[i + 1];
+
+                for (int j = 0; j < static_cast<int>(edges.size()); j++) {
+
+                    if (edges[j].active &&
+                        edges[j].source == source &&
+                        edges[j].destination == destination) {
+
+                        cycleEdges.push_back(j);
+
+                        if (edges[j].modificationCost < cheapestCost) {
+                            cheapestCost = edges[j].modificationCost;
+                        }
+                    }
+                }
+            }
+
+            if (cycleEdges.empty()) {
+                break;
+            }
+
+            // Add the cheapest edge cost to the lower bound
+            lowerBound += cheapestCost;
+
+            // Remove the cycle's edges from the temporary graph
+            for (int edgeIndex : cycleEdges) {
+                temporaryGraph.deactivateEdge(edgeIndex);
+            }
+        }
+
+        return lowerBound;
+    }
     double minimumCost;
     std::vector<int> bestEdges;
 
@@ -23,10 +81,13 @@ private:
         double currentCost
     ) {
 
-        // Prune solutions that are already more expensive
-        if (currentCost >= minimumCost) {
-            return;
-        }
+        // Calculate the lower bound of the remaining repair cost
+double lowerBound = calculateLowerBound(graph);
+
+// Prune branches that cannot produce a better solution
+if (currentCost + lowerBound >= minimumCost) {
+    return;
+}
 
         // Check whether every cycle has been removed
         ParadoxDetector detector;
