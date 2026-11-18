@@ -75,8 +75,8 @@ int main() {
     }
 
     // Expected optimal solution:
-    // Remove edge 1 -> 2, with cost 8.
-    // This single removal breaks all three cycles.
+// Remove edges 2 -> 3, 2 -> 4, and 5 -> 1.
+// Total cost: 3 + 2 + 2 = 7.
 
     if (totalCost == 7.0 && repairs.size() == 3) {
         cout << "TEST PASSED: Optimal repair found." << endl;
