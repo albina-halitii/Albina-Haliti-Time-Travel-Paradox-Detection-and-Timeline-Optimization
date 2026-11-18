@@ -1,0 +1,9 @@
+# Compiled executables
+time_travel
+timeline
+
+# Object files
+*.o
+
+# Build directories
+build/
