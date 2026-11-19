@@ -8,16 +8,17 @@
 #include <vector>
 #include <unordered_map>
 #include <iostream>
+#include <algorithm>
 
 class Graph {
 private:
     std::unordered_map<int, Event> events;
     std::vector<Edge> edges;
-
     std::unordered_map<int, std::vector<int>> adjacencyList;
 
 public:
 
+    // Add a historical event
     void addEvent(const Event& event) {
         if (events.find(event.id) != events.end()) {
             std::cout << "Event ID already exists: "
@@ -29,59 +30,89 @@ public:
         adjacencyList[event.id] = {};
     }
 
-   void addEdge(const Edge& edge) {
-    if (events.find(edge.source) == events.end() ||
-        events.find(edge.destination) == events.end()) {
+    // Add a causal relationship
+    void addEdge(const Edge& edge) {
+        if (events.find(edge.source) == events.end() ||
+            events.find(edge.destination) == events.end()) {
 
-        std::cout << "Error: Event does not exist."
-                  << std::endl;
-        return;
-    }
+            std::cout << "Error: Event does not exist."
+                      << std::endl;
+            return;
+        }
 
-    edges.push_back(edge);
+        edges.push_back(edge);
 
-    if (edge.active) {
-        adjacencyList[edge.source].push_back(edge.destination);
-    }
-}
-
-void rebuildAdjacencyList() {
-    adjacencyList.clear();
-
-    for (const auto& pair : events) {
-        adjacencyList[pair.first] = {};
-    }
-
-    for (const Edge& edge : edges) {
         if (edge.active) {
             adjacencyList[edge.source].push_back(edge.destination);
         }
     }
-}
 
-void deactivateEdge(int edgeIndex) {
-    if (edgeIndex < 0 ||
-        edgeIndex >= static_cast<int>(edges.size())) {
-        return;
+    // Rebuild the adjacency list from active edges
+    void rebuildAdjacencyList() {
+        adjacencyList.clear();
+
+        for (const auto& pair : events) {
+            adjacencyList[pair.first] = {};
+        }
+
+        for (const Edge& edge : edges) {
+            if (edge.active) {
+                adjacencyList[edge.source].push_back(edge.destination);
+            }
+        }
     }
 
-    edges[edgeIndex].active = false;
-    rebuildAdjacencyList();
-}
+    // Deactivate one edge without rebuilding the entire adjacency list
+    void deactivateEdge(int edgeIndex) {
+        if (edgeIndex < 0 ||
+            edgeIndex >= static_cast<int>(edges.size())) {
+            return;
+        }
 
+        // Do nothing if already inactive
+        if (!edges[edgeIndex].active) {
+            return;
+        }
+
+        int source = edges[edgeIndex].source;
+        int destination = edges[edgeIndex].destination;
+
+        // Mark the edge as inactive
+        edges[edgeIndex].active = false;
+
+        // Find the source vertex's adjacency list
+        auto& neighbors = adjacencyList[source];
+
+        // Remove only one occurrence.
+        // This preserves parallel edges.
+        auto it = std::find(
+            neighbors.begin(),
+            neighbors.end(),
+            destination
+        );
+
+        if (it != neighbors.end()) {
+            neighbors.erase(it);
+        }
+    }
+
+    // Return all historical events
     const std::unordered_map<int, Event>& getEvents() const {
         return events;
     }
 
+    // Return all edges
     const std::vector<Edge>& getEdges() const {
         return edges;
     }
 
+    // Return the adjacency list
     const std::unordered_map<int, std::vector<int>>&
     getAdjacencyList() const {
         return adjacencyList;
     }
 
+    // Display the graph
     void displayGraph() const {
 
         std::cout << "\n===== HISTORICAL EVENTS =====\n";
@@ -97,17 +128,18 @@ void deactivateEdge(int edgeIndex) {
 
         std::cout << "\n===== CAUSAL DEPENDENCIES =====\n";
 
-      for (const Edge& edge : edges) {
-    if (!edge.active) {
-        continue;
-    }
+        for (const Edge& edge : edges) {
+            if (!edge.active) {
+                continue;
+            }
 
-    std::cout << edge.source
-              << " -> "
-              << edge.destination
-              << std::endl;
-}
+            std::cout << edge.source
+                      << " -> "
+                      << edge.destination
+                      << std::endl;
+        }
     }
 };
 
 #endif
+
