@@ -22,6 +22,7 @@ private:
     // Calculate a lower bound using edge-disjoint cycles
     double calculateLowerBound(const Graph& graph) {
 
+        // Keep this calculation isolated from the search graph
         Graph temporaryGraph = graph;
 
         double lowerBound = 0.0;
@@ -71,6 +72,7 @@ private:
 
             lowerBound += cheapestCost;
 
+            // Remove all edges of this cycle from the temporary graph
             for (int edgeIndex : cycleEdges) {
                 temporaryGraph.deactivateEdge(edgeIndex);
             }
@@ -79,9 +81,9 @@ private:
         return lowerBound;
     }
 
-    // Branch and Bound search within one graph
+    // Branch and Bound search using backtracking
     void search(
-        const Graph& graph,
+        Graph& graph,
         std::vector<int>& selectedEdges,
         double currentCost
     ) {
@@ -111,6 +113,7 @@ private:
 
         std::vector<int> cycleEdges;
 
+        // Find all active edges belonging to the detected cycle
         for (int i = 0;
              i < static_cast<int>(cycle.size()) - 1;
              i++) {
@@ -131,6 +134,10 @@ private:
             }
         }
 
+        if (cycleEdges.empty()) {
+            return;
+        }
+
         // Explore cheaper edges first
         std::sort(
             cycleEdges.begin(),
@@ -141,21 +148,27 @@ private:
             }
         );
 
+        // Explore each possible edge removal
         for (int edgeIndex : cycleEdges) {
 
-            Graph modifiedGraph = graph;
+            double edgeCost = edges[edgeIndex].modificationCost;
 
-            modifiedGraph.deactivateEdge(edgeIndex);
+            // Temporarily remove the edge
+            graph.deactivateEdge(edgeIndex);
 
             selectedEdges.push_back(edgeIndex);
 
+            // Explore this branch without copying the graph
             search(
-                modifiedGraph,
+                graph,
                 selectedEdges,
-                currentCost + edges[edgeIndex].modificationCost
+                currentCost + edgeCost
             );
 
             selectedEdges.pop_back();
+
+            // Restore the graph before exploring the next branch
+            graph.activateEdge(edgeIndex);
         }
     }
 
@@ -177,7 +190,6 @@ public:
         // Step 2: Process each component independently
         for (const auto& component : components) {
 
-            // Identify the vertices belonging to this component
             std::unordered_set<int> componentVertices(
                 component.begin(),
                 component.end()

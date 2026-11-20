@@ -95,6 +95,23 @@ public:
             neighbors.erase(it);
         }
     }
+    // Reactivate one edge
+void activateEdge(int edgeIndex) {
+    if (edgeIndex < 0 ||
+        edgeIndex >= static_cast<int>(edges.size())) {
+        return;
+    }
+
+    if (edges[edgeIndex].active) {
+        return;
+    }
+
+    int source = edges[edgeIndex].source;
+    int destination = edges[edgeIndex].destination;
+
+    adjacencyList[source].push_back(destination);
+    edges[edgeIndex].active = true;
+}
 
     // Return all historical events
     const std::unordered_map<int, Event>& getEvents() const {
