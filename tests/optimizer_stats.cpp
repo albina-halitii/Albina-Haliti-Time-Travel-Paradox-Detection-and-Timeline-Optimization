@@ -9,129 +9,139 @@
 using namespace std;
 using namespace std::chrono;
 
+// Build the benchmark graph
+Graph createBenchmarkGraph(int size) {
+
+    Graph graph;
+
+    // Add events
+    for (int i = 1; i <= size; i++) {
+
+        graph.addEvent(
+            Event(
+                i,
+                "Event " + to_string(i),
+                i * 10,
+                "Location",
+                1.0
+            )
+        );
+    }
+
+    // Add chain edges
+    for (int i = 1; i < size; i++) {
+
+        graph.addEdge(
+            Edge(i, i + 1, RelationType::CAUSES, 5.0)
+        );
+    }
+
+    // Add closing edge to create a cycle
+    graph.addEdge(
+        Edge(size, 1, RelationType::TIME_TRAVEL, 2.0)
+    );
+
+    // Add extra edges for larger graphs
+    if (size >= 8) {
+
+        graph.addEdge(
+            Edge(1, 3, RelationType::CAUSES, 4.0)
+        );
+
+        graph.addEdge(
+            Edge(3, 5, RelationType::CAUSES, 3.0)
+        );
+    }
+
+    if (size >= 10) {
+
+        graph.addEdge(
+            Edge(2, 5, RelationType::CAUSES, 6.0)
+        );
+
+        graph.addEdge(
+            Edge(5, 1, RelationType::TIME_TRAVEL, 1.0)
+        );
+    }
+
+    return graph;
+}
+
 int main() {
 
-    vector<int> graphSizes = {5, 8, 10, 12, 14, 16, 18, 20};
+    const vector<int> graphSizes = {
+        5, 8, 10, 12, 14, 16, 18, 20
+    };
 
     const int warmupRuns = 20;
-    const int repetitions = 1000;
-
-    cout << "===== OPTIMIZER INTERNAL STATISTICS =====\n\n";
-
-    cout << "Warm-up runs: " << warmupRuns << '\n';
-    cout << "Measured runs: " << repetitions << "\n\n";
+    const int measuredRuns = 1000;
 
     cout << fixed << setprecision(6);
 
+    cout << "\n===== OPTIMIZER INTERNAL STATISTICS =====\n";
+
+    cout << "Warm-up runs: " << warmupRuns << '\n';
+    cout << "Measured runs: " << measuredRuns << "\n\n";
+
     for (int size : graphSizes) {
 
-        Graph graph;
-
-        // Create events
-        for (int i = 1; i <= size; i++) {
-            graph.addEvent(
-                Event(i, "Event " + to_string(i),
-                      i * 10, "Location", 1.0)
-            );
-        }
-
-        // Create a cycle through all events
-        for (int i = 1; i < size; i++) {
-            graph.addEdge(
-                Edge(i, i + 1, RelationType::CAUSES, 5.0)
-            );
-        }
-
-        graph.addEdge(
-            Edge(size, 1, RelationType::TIME_TRAVEL, 2.0)
-        );
-
-        // Add extra edges to increase graph density
-        if (size >= 8) {
-            graph.addEdge(
-                Edge(1, 3, RelationType::CAUSES, 4.0)
-            );
-
-            graph.addEdge(
-                Edge(3, 5, RelationType::CAUSES, 3.0)
-            );
-        }
-
-        if (size >= 10) {
-            graph.addEdge(
-                Edge(2, 5, RelationType::CAUSES, 6.0)
-            );
-
-            graph.addEdge(
-                Edge(5, 1, RelationType::TIME_TRAVEL, 1.0)
-            );
-        }
+        Graph graph = createBenchmarkGraph(size);
 
         TimelineOptimizer optimizer;
-
-        // Warm-up runs
-        for (int run = 0; run < warmupRuns; run++) {
-            optimizer.findBestRepairs(graph);
-        }
 
         double totalTime = 0.0;
         double repairCost = 0.0;
 
-        OptimizationStats measuredStats;
+        OptimizationStats stats;
+
+        // Warm-up runs
+        for (int i = 0; i < warmupRuns; i++) {
+
+            optimizer.findBestRepairs(graph);
+        }
 
         // Measured runs
-        for (int run = 0; run < repetitions; run++) {
+        for (int i = 0; i < measuredRuns; i++) {
 
-            auto start = steady_clock::now();
+            auto start = high_resolution_clock::now();
 
             vector<Repair> repairs =
                 optimizer.findBestRepairs(graph);
 
-            auto end = steady_clock::now();
+            auto end = high_resolution_clock::now();
 
-            totalTime +=
+            double elapsedTime =
                 duration<double, milli>(end - start).count();
 
-            // Collect statistics from the first measured run
-            if (run == 0) {
+            totalTime += elapsedTime;
+
+            // Capture statistics from the first measured run
+            if (i == 0) {
+
+                stats = optimizer.getStats();
+
+                repairCost = 0.0;
 
                 for (const Repair& repair : repairs) {
                     repairCost += repair.cost;
                 }
-
-                measuredStats = optimizer.getStats();
             }
         }
 
-        double averageTime = totalTime / repetitions;
+        double averageTime = totalTime / measuredRuns;
 
-        cout << "\n========================================\n";
-        cout << "Graph size: " << size << " events\n";
-        cout << "Number of edges: "
-             << graph.getEdges().size() << '\n';
-
-        cout << "Average execution time: "
-             << averageTime << " ms\n";
-
-        cout << "Repair cost: "
-             << repairCost << '\n';
-
-        cout << "\n--- Internal Search Statistics ---\n";
-
-        cout << "Search nodes: "
-             << measuredStats.searchNodes << '\n';
-
-        cout << "Lower-bound calculations: "
-             << measuredStats.lowerBoundCalculations << '\n';
-
-        cout << "Pruned branches: "
-             << measuredStats.prunedBranches << '\n';
-
-        cout << "Maximum recursion depth: "
-             << measuredStats.maximumDepth << '\n';
+        cout << size << " events: "
+             << averageTime << " ms, "
+             << "cost " << repairCost << ", "
+             << "nodes " << stats.searchNodes << ", "
+             << "LB " << stats.lowerBoundCalculations << ", "
+             << "LB time " << stats.lowerBoundTimeMs << " ms, "
+             << "pruned " << stats.prunedBranches << ", "
+             << "depth " << stats.maximumDepth
+             << '\n';
     }
 
-    cout << "\n===== BENCHMARK COMPLETED =====\n";
+    cout << "\n===== BENCHMARK COMPLETE =====\n";
 
     return 0;
 }

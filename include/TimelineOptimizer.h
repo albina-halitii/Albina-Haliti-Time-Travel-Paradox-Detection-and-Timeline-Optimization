@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <algorithm>
 #include <cstddef>
+#include <chrono>
 
 // Statistics collected during one optimization run
 struct OptimizationStats {
@@ -20,6 +21,8 @@ struct OptimizationStats {
     std::size_t lowerBoundCalculations = 0;
     std::size_t prunedBranches = 0;
     std::size_t maximumDepth = 0;
+
+    double lowerBoundTimeMs = 0.0;
 };
 
 class TimelineOptimizer {
@@ -31,7 +34,6 @@ private:
     OptimizationStats stats;
 
     // Collect all active edge indices belonging to a detected cycle.
-    // Uses outgoing edge indices instead of scanning the entire edge list.
     std::vector<int> collectCycleEdges(
         const Graph& graph,
         const std::vector<int>& cycle
@@ -69,7 +71,6 @@ private:
     // Calculate a lower bound using edge-disjoint cycles
     double calculateLowerBound(const Graph& graph) {
 
-        // Keep this calculation isolated from the search graph
         Graph temporaryGraph = graph;
 
         double lowerBound = 0.0;
@@ -81,7 +82,6 @@ private:
             const std::vector<int>& cycle =
                 detector.getDetectedCycle();
 
-            // Retrieve cycle edges using the edge-index adjacency structure
             std::vector<int> cycleEdges =
                 collectCycleEdges(temporaryGraph, cycle);
 
@@ -105,7 +105,6 @@ private:
             lowerBound += cheapestCost;
 
             // Remove all edges belonging to this cycle
-            // This ensures subsequent cycles are edge-disjoint
             for (int edgeIndex : cycleEdges) {
                 temporaryGraph.deactivateEdge(edgeIndex);
             }
@@ -122,7 +121,6 @@ private:
         std::size_t depth
     ) {
 
-        // Record search activity
         ++stats.searchNodes;
 
         stats.maximumDepth = std::max(
@@ -142,10 +140,21 @@ private:
             return;
         }
 
-        // Record and calculate the lower bound
+        // Measure the time spent calculating the lower bound
         ++stats.lowerBoundCalculations;
 
+        const auto lowerBoundStart =
+            std::chrono::steady_clock::now();
+
         double lowerBound = calculateLowerBound(graph);
+
+        const auto lowerBoundEnd =
+            std::chrono::steady_clock::now();
+
+        stats.lowerBoundTimeMs +=
+            std::chrono::duration<double, std::milli>(
+                lowerBoundEnd - lowerBoundStart
+            ).count();
 
         // Prune branches that cannot improve the current solution
         if (currentCost + lowerBound >= minimumCost) {
@@ -158,7 +167,6 @@ private:
 
         const auto& edges = graph.getEdges();
 
-        // Retrieve cycle edges without scanning the entire edge list
         std::vector<int> cycleEdges =
             collectCycleEdges(graph, cycle);
 
@@ -182,12 +190,10 @@ private:
             double edgeCost =
                 edges[edgeIndex].modificationCost;
 
-            // Temporarily remove the edge
             graph.deactivateEdge(edgeIndex);
 
             selectedEdges.push_back(edgeIndex);
 
-            // Explore this branch without copying the graph
             search(
                 graph,
                 selectedEdges,
@@ -197,7 +203,6 @@ private:
 
             selectedEdges.pop_back();
 
-            // Restore the graph before exploring the next branch
             graph.activateEdge(edgeIndex);
         }
     }
@@ -206,7 +211,6 @@ public:
 
     std::vector<Repair> findBestRepairs(const Graph& graph) {
 
-        // Reset statistics for this complete optimization run
         stats = OptimizationStats{};
 
         std::vector<Repair> repairs;
@@ -247,7 +251,6 @@ public:
                 }
             }
 
-            // Ignore components without cycles
             if (!isCyclic) {
                 continue;
             }
