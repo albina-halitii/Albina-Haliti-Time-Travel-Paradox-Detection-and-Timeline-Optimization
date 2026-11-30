@@ -12,12 +12,59 @@
 #include <string>
 #include <unordered_set>
 #include <algorithm>
+#include <cstddef>
+
+// Statistics collected during one optimization run
+struct OptimizationStats {
+    std::size_t searchNodes = 0;
+    std::size_t lowerBoundCalculations = 0;
+    std::size_t prunedBranches = 0;
+    std::size_t maximumDepth = 0;
+};
 
 class TimelineOptimizer {
 private:
 
     double minimumCost;
     std::vector<int> bestEdges;
+
+    OptimizationStats stats;
+
+    // Collect all active edge indices belonging to a detected cycle.
+    // Uses outgoing edge indices instead of scanning the entire edge list.
+    std::vector<int> collectCycleEdges(
+        const Graph& graph,
+        const std::vector<int>& cycle
+    ) const {
+
+        std::vector<int> cycleEdges;
+
+        const auto& edges = graph.getEdges();
+
+        for (int i = 0;
+             i < static_cast<int>(cycle.size()) - 1;
+             i++) {
+
+            int source = cycle[i];
+            int destination = cycle[i + 1];
+
+            const auto& outgoing =
+                graph.getOutgoingEdgeIndices(source);
+
+            for (int edgeIndex : outgoing) {
+
+                const Edge& edge = edges[edgeIndex];
+
+                if (edge.active &&
+                    edge.destination == destination) {
+
+                    cycleEdges.push_back(edgeIndex);
+                }
+            }
+        }
+
+        return cycleEdges;
+    }
 
     // Calculate a lower bound using edge-disjoint cycles
     double calculateLowerBound(const Graph& graph) {
@@ -34,45 +81,31 @@ private:
             const std::vector<int>& cycle =
                 detector.getDetectedCycle();
 
-            const auto& edges = temporaryGraph.getEdges();
-
-            double cheapestCost =
-                std::numeric_limits<double>::max();
-
-            std::vector<int> cycleEdges;
-
-            for (int i = 0;
-                 i < static_cast<int>(cycle.size()) - 1;
-                 i++) {
-
-                int source = cycle[i];
-                int destination = cycle[i + 1];
-
-                for (int j = 0;
-                     j < static_cast<int>(edges.size());
-                     j++) {
-
-                    if (edges[j].active &&
-                        edges[j].source == source &&
-                        edges[j].destination == destination) {
-
-                        cycleEdges.push_back(j);
-
-                        cheapestCost = std::min(
-                            cheapestCost,
-                            edges[j].modificationCost
-                        );
-                    }
-                }
-            }
+            // Retrieve cycle edges using the edge-index adjacency structure
+            std::vector<int> cycleEdges =
+                collectCycleEdges(temporaryGraph, cycle);
 
             if (cycleEdges.empty()) {
                 break;
             }
 
+            const auto& edges = temporaryGraph.getEdges();
+
+            double cheapestCost =
+                std::numeric_limits<double>::max();
+
+            for (int edgeIndex : cycleEdges) {
+
+                cheapestCost = std::min(
+                    cheapestCost,
+                    edges[edgeIndex].modificationCost
+                );
+            }
+
             lowerBound += cheapestCost;
 
-            // Remove all edges of this cycle from the temporary graph
+            // Remove all edges belonging to this cycle
+            // This ensures subsequent cycles are edge-disjoint
             for (int edgeIndex : cycleEdges) {
                 temporaryGraph.deactivateEdge(edgeIndex);
             }
@@ -85,8 +118,17 @@ private:
     void search(
         Graph& graph,
         std::vector<int>& selectedEdges,
-        double currentCost
+        double currentCost,
+        std::size_t depth
     ) {
+
+        // Record search activity
+        ++stats.searchNodes;
+
+        stats.maximumDepth = std::max(
+            stats.maximumDepth,
+            depth
+        );
 
         ParadoxDetector detector;
 
@@ -100,9 +142,14 @@ private:
             return;
         }
 
+        // Record and calculate the lower bound
+        ++stats.lowerBoundCalculations;
+
         double lowerBound = calculateLowerBound(graph);
 
+        // Prune branches that cannot improve the current solution
         if (currentCost + lowerBound >= minimumCost) {
+            ++stats.prunedBranches;
             return;
         }
 
@@ -111,28 +158,9 @@ private:
 
         const auto& edges = graph.getEdges();
 
-        std::vector<int> cycleEdges;
-
-        // Find all active edges belonging to the detected cycle
-        for (int i = 0;
-             i < static_cast<int>(cycle.size()) - 1;
-             i++) {
-
-            int source = cycle[i];
-            int destination = cycle[i + 1];
-
-            for (int j = 0;
-                 j < static_cast<int>(edges.size());
-                 j++) {
-
-                if (edges[j].active &&
-                    edges[j].source == source &&
-                    edges[j].destination == destination) {
-
-                    cycleEdges.push_back(j);
-                }
-            }
-        }
+        // Retrieve cycle edges without scanning the entire edge list
+        std::vector<int> cycleEdges =
+            collectCycleEdges(graph, cycle);
 
         if (cycleEdges.empty()) {
             return;
@@ -151,7 +179,8 @@ private:
         // Explore each possible edge removal
         for (int edgeIndex : cycleEdges) {
 
-            double edgeCost = edges[edgeIndex].modificationCost;
+            double edgeCost =
+                edges[edgeIndex].modificationCost;
 
             // Temporarily remove the edge
             graph.deactivateEdge(edgeIndex);
@@ -162,7 +191,8 @@ private:
             search(
                 graph,
                 selectedEdges,
-                currentCost + edgeCost
+                currentCost + edgeCost,
+                depth + 1
             );
 
             selectedEdges.pop_back();
@@ -175,6 +205,9 @@ private:
 public:
 
     std::vector<Repair> findBestRepairs(const Graph& graph) {
+
+        // Reset statistics for this complete optimization run
+        stats = OptimizationStats{};
 
         std::vector<Repair> repairs;
 
@@ -259,7 +292,8 @@ public:
             search(
                 componentGraph,
                 selectedEdges,
-                0.0
+                0.0,
+                0
             );
 
             // Step 5: Map local repairs back to original indices
@@ -283,6 +317,11 @@ public:
         }
 
         return repairs;
+    }
+
+    // Return statistics from the most recent optimization run
+    const OptimizationStats& getStats() const {
+        return stats;
     }
 };
 
