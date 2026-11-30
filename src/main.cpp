@@ -1,17 +1,20 @@
-
 #include "../include/Graph.h"
 #include "../include/ParadoxDetector.h"
 #include "../include/SCCDetector.h"
 #include "../include/ParadoxAnalyzer.h"
 #include "../include/TimelineOptimizer.h"
+#include "../include/TimelineValidator.h"
 
 #include <iostream>
+#include <string>
 
 int main() {
 
     Graph timeline;
 
-    // Create historical events
+    // ==========================================
+    // CREATE HISTORICAL EVENTS
+    // ==========================================
 
     timeline.addEvent(
         Event(1, "Person is born", 1900, "London", 10)
@@ -34,7 +37,9 @@ int main() {
     );
 
 
-    // Create causal dependencies
+    // ==========================================
+    // CREATE CAUSAL DEPENDENCIES
+    // ==========================================
 
     timeline.addEdge(
         Edge(1, 2, RelationType::CAUSES, 10.0)
@@ -49,11 +54,11 @@ int main() {
     );
 
     timeline.addEdge(
-        Edge(3, 4, RelationType::CAUSES, 4.0)
+        Edge(3, 4, RelationType::TIME_TRAVEL, 4.0)
     );
 
     timeline.addEdge(
-        Edge(4, 5, RelationType::CAUSES, 3.0)
+        Edge(4, 5, RelationType::PREVENTS, 3.0)
     );
 
     timeline.addEdge(
@@ -61,14 +66,52 @@ int main() {
     );
 
 
-    // Display original timeline
+    // ==========================================
+    // DISPLAY ORIGINAL TIMELINE
+    // ==========================================
 
     timeline.displayGraph();
 
 
-    // Find Strongly Connected Components using Tarjan's algorithm
+    // ==========================================
+    // CHRONOLOGICAL VALIDATION
+    // ==========================================
 
-    std::cout << "\n===== STRONGLY CONNECTED COMPONENTS =====\n";
+    std::cout << "\n===== CHRONOLOGICAL VALIDATION =====\n";
+
+    TimelineValidator validator;
+
+    const auto validationIssues = validator.validate(timeline);
+
+    if (validationIssues.empty()) {
+
+        std::cout
+            << "All CAUSES relationships are chronologically valid.\n";
+
+    } else {
+
+        std::cout << "Found "
+                  << validationIssues.size()
+                  << " invalid chronological dependencies:\n";
+
+        for (const auto& issue : validationIssues) {
+
+            std::cout << "- Event "
+                      << issue.sourceEventId
+                      << " (" << issue.sourceTimestamp << ") -> Event "
+                      << issue.destinationEventId
+                      << " (" << issue.destinationTimestamp << ")"
+                      << " | CAUSES must point forward in time.\n";
+        }
+    }
+
+
+    // ==========================================
+    // STRONGLY CONNECTED COMPONENTS
+    // ==========================================
+
+    std::cout
+        << "\n===== STRONGLY CONNECTED COMPONENTS =====\n";
 
     SCCDetector sccDetector;
 
@@ -90,7 +133,9 @@ int main() {
     }
 
 
-    // Analyze detected cycles
+    // ==========================================
+    // PARADOX ANALYSIS
+    // ==========================================
 
     std::cout << "\n===== PARADOX ANALYSIS =====\n";
 
@@ -112,6 +157,39 @@ int main() {
                 std::cout << eventId << " ";
             }
 
+            std::cout << "\n\nCausal relationships involved:\n";
+
+            for (const AnalyzedEdge& edge : finding.relationships) {
+
+                std::string relationshipType;
+
+                switch (edge.type) {
+
+                    case RelationType::CAUSES:
+                        relationshipType = "CAUSES";
+                        break;
+
+                    case RelationType::DEPENDS_ON:
+                        relationshipType = "DEPENDS_ON";
+                        break;
+
+                    case RelationType::PREVENTS:
+                        relationshipType = "PREVENTS";
+                        break;
+
+                    case RelationType::TIME_TRAVEL:
+                        relationshipType = "TIME_TRAVEL";
+                        break;
+                }
+
+                std::cout << "- Event " << edge.source
+                          << " -> Event " << edge.destination
+                          << " (" << relationshipType << ")"
+                          << " | Edge index: " << edge.edgeIndex
+                          << " | Modification cost: "
+                          << edge.modificationCost << '\n';
+            }
+
             std::cout << "\nTime travel relationship: "
                       << (finding.hasTimeTravel ? "YES" : "NO");
 
@@ -120,25 +198,31 @@ int main() {
 
             if (finding.hasTimeTravel && finding.hasPrevention) {
 
-                std::cout << "\nClassification: Potential causal paradox\n";
+                std::cout
+                    << "\nClassification: Potential causal paradox\n";
 
             } else if (finding.hasTimeTravel) {
 
-                std::cout << "\nClassification: Potential temporal feedback loop\n";
+                std::cout
+                    << "\nClassification: Potential temporal feedback loop\n";
 
             } else if (finding.hasPrevention) {
 
-                std::cout << "\nClassification: Potential prevention paradox\n";
+                std::cout
+                    << "\nClassification: Potential prevention paradox\n";
 
             } else {
 
-                std::cout << "\nClassification: Ordinary causal cycle\n";
+                std::cout
+                    << "\nClassification: Ordinary causal cycle\n";
             }
         }
     }
 
 
-    // Timeline Optimization
+    // ==========================================
+    // TIMELINE OPTIMIZATION
+    // ==========================================
 
     std::cout << "\n\n===== TIMELINE OPTIMIZATION =====\n";
 
@@ -148,7 +232,8 @@ int main() {
 
     if (repairs.empty()) {
 
-        std::cout << "No repairs needed. Timeline is already consistent.\n";
+        std::cout
+            << "No repairs needed. Timeline is already consistent.\n";
 
     } else {
 
@@ -160,40 +245,73 @@ int main() {
 
             std::cout << "- " << repair.description
                       << " | Cost: " << repair.cost
-                      << std::endl;
+                      << '\n';
 
             totalCost += repair.cost;
         }
 
         std::cout << "\nTotal repair cost: "
-                  << totalCost << std::endl;
+                  << totalCost << '\n';
 
 
-        // Apply all selected repairs
+        // ======================================
+        // APPLY SELECTED REPAIRS
+        // ======================================
 
         for (const Repair& repair : repairs) {
             timeline.deactivateEdge(repair.targetId);
         }
 
-        // Display optimized timeline
+
+        // ======================================
+        // DISPLAY OPTIMIZED TIMELINE
+        // ======================================
 
         std::cout << "\n===== OPTIMIZED TIMELINE =====\n";
 
         timeline.displayGraph();
 
 
-        // Verify optimized timeline
+        // ======================================
+        // VERIFY OPTIMIZED TIMELINE
+        // ======================================
+
+        std::cout << "\n===== FINAL VALIDATION =====\n";
 
         ParadoxDetector finalDetector;
 
-        if (finalDetector.detectCycle(timeline)) {
+        bool hasCycles = finalDetector.detectCycle(timeline);
 
-            std::cout << "\nA cycle still exists!\n";
+        const auto remainingIssues = validator.validate(timeline);
+
+        if (!hasCycles && remainingIssues.empty()) {
+
+            std::cout << "Timeline successfully optimized!\n";
+            std::cout << "No causal cycles detected.\n";
+            std::cout
+                << "All CAUSES relationships are chronologically valid.\n";
 
         } else {
 
-            std::cout << "\nTimeline successfully optimized!\n";
-            std::cout << "No causal cycles detected.\n";
+            std::cout << "Timeline is not fully consistent.\n";
+
+            if (hasCycles) {
+                std::cout << "A causal cycle still exists.\n";
+            }
+
+            if (!remainingIssues.empty()) {
+                std::cout
+                    << "Invalid chronological CAUSES dependencies remain:\n";
+
+                for (const auto& issue : remainingIssues) {
+
+                    std::cout << "- Event "
+                              << issue.sourceEventId
+                              << " -> Event "
+                              << issue.destinationEventId
+                              << '\n';
+                }
+            }
         }
     }
 

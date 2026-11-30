@@ -1,4 +1,3 @@
-
 #ifndef PARADOX_ANALYZER_H
 #define PARADOX_ANALYZER_H
 
@@ -7,8 +6,18 @@
 #include <vector>
 #include <unordered_set>
 
+struct AnalyzedEdge {
+    int edgeIndex;
+    int source;
+    int destination;
+    RelationType type;
+    double modificationCost;
+};
+
 struct CycleAnalysis {
     std::vector<int> eventIds;
+    std::vector<AnalyzedEdge> relationships;
+
     bool hasTimeTravel;
     bool hasPrevention;
 };
@@ -28,7 +37,6 @@ public:
 
         for (const auto& component : components) {
 
-            // Check whether this component contains a cycle
             bool isCyclic = component.size() > 1;
 
             // A single event is cyclic only if it has a self-loop
@@ -57,36 +65,49 @@ public:
                 component.end()
             );
 
-            bool hasTimeTravel = false;
-            bool hasPrevention = false;
+            CycleAnalysis result;
 
-            // Examine relationships inside the component
-            for (const Edge& edge : edges) {
+            result.eventIds = component;
+            result.hasTimeTravel = false;
+            result.hasPrevention = false;
+
+            // Collect active relationships inside this component
+            for (std::size_t i = 0; i < edges.size(); i++) {
+
+                const Edge& edge = edges[i];
 
                 if (!edge.active) {
                     continue;
                 }
 
-                bool sourceInside = members.count(edge.source) > 0;
-                bool destinationInside = members.count(edge.destination) > 0;
+                bool sourceInside =
+                    members.count(edge.source) > 0;
+
+                bool destinationInside =
+                    members.count(edge.destination) > 0;
 
                 if (sourceInside && destinationInside) {
 
+                    AnalyzedEdge analyzed;
+
+                    analyzed.edgeIndex = static_cast<int>(i);
+                    analyzed.source = edge.source;
+                    analyzed.destination = edge.destination;
+                    analyzed.type = edge.type;
+                    analyzed.modificationCost =
+                        edge.modificationCost;
+
+                    result.relationships.push_back(analyzed);
+
                     if (edge.type == RelationType::TIME_TRAVEL) {
-                        hasTimeTravel = true;
+                        result.hasTimeTravel = true;
                     }
 
                     if (edge.type == RelationType::PREVENTS) {
-                        hasPrevention = true;
+                        result.hasPrevention = true;
                     }
                 }
             }
-
-            CycleAnalysis result;
-
-            result.eventIds = component;
-            result.hasTimeTravel = hasTimeTravel;
-            result.hasPrevention = hasPrevention;
 
             findings.push_back(result);
         }
