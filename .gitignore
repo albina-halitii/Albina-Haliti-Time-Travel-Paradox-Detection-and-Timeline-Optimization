@@ -7,3 +7,9 @@ timeline
 
 # Build directories
 build/
+algorithm_stats_comparison
+alternative_test
+memory_benchmark
+optimizer_stats
+overlapping_test
+performance_benchmark
