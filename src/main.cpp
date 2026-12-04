@@ -7,6 +7,7 @@
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 int main() {
 
@@ -228,37 +229,56 @@ int main() {
 
     TimelineOptimizer optimizer;
 
-    const auto repairs = optimizer.findBestRepairs(timeline);
+    // Find up to 10 distinct minimum-cost repair alternatives.
+    const auto alternatives =
+        optimizer.findAlternativeRepairs(timeline, 10);
 
-    if (repairs.empty()) {
+    if (alternatives.empty()) {
 
         std::cout
             << "No repairs needed. Timeline is already consistent.\n";
 
     } else {
 
-        double totalCost = 0.0;
+        std::cout << "\nMinimum-cost repair alternatives found: "
+                  << alternatives.size() << '\n';
 
-        std::cout << "\nRecommended repairs:\n";
+        // Display every discovered optimal alternative.
+        for (std::size_t i = 0; i < alternatives.size(); i++) {
 
-        for (const Repair& repair : repairs) {
+            double alternativeCost = 0.0;
+
+            std::cout << "\nAlternative " << i + 1 << ":\n";
+
+            for (const Repair& repair : alternatives[i]) {
+
+                std::cout << "- " << repair.description
+                          << " | Cost: " << repair.cost
+                          << '\n';
+
+                alternativeCost += repair.cost;
+            }
+
+            std::cout << "Total repair cost: "
+                      << alternativeCost << '\n';
+        }
+
+
+        // ======================================
+        // APPLY THE FIRST OPTIMAL ALTERNATIVE
+        // ======================================
+
+        const std::vector<Repair>& selectedRepairs =
+            alternatives.front();
+
+        std::cout << "\n===== SELECTED REPAIR SOLUTION =====\n";
+
+        for (const Repair& repair : selectedRepairs) {
 
             std::cout << "- " << repair.description
                       << " | Cost: " << repair.cost
                       << '\n';
 
-            totalCost += repair.cost;
-        }
-
-        std::cout << "\nTotal repair cost: "
-                  << totalCost << '\n';
-
-
-        // ======================================
-        // APPLY SELECTED REPAIRS
-        // ======================================
-
-        for (const Repair& repair : repairs) {
             timeline.deactivateEdge(repair.targetId);
         }
 
@@ -300,6 +320,7 @@ int main() {
             }
 
             if (!remainingIssues.empty()) {
+
                 std::cout
                     << "Invalid chronological CAUSES dependencies remain:\n";
 
@@ -314,6 +335,7 @@ int main() {
             }
         }
     }
+
 
     return 0;
 }

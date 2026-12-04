@@ -1,4 +1,3 @@
-
 #ifndef TIMELINE_OPTIMIZER_H
 #define TIMELINE_OPTIMIZER_H
 
@@ -14,13 +13,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <chrono>
+#include <cmath>
 
-// Statistics collected during one optimization run
 struct OptimizationStats {
     std::size_t searchNodes = 0;
     std::size_t lowerBoundCalculations = 0;
     std::size_t prunedBranches = 0;
     std::size_t maximumDepth = 0;
+    std::size_t validSolutionsFound = 0;
 
     double lowerBoundTimeMs = 0.0;
 };
@@ -28,8 +28,16 @@ struct OptimizationStats {
 class TimelineOptimizer {
 private:
 
-    double minimumCost;
+    static constexpr double COST_EPSILON = 1e-9;
+
+    double minimumCost = std::numeric_limits<double>::max();
+
     std::vector<int> bestEdges;
+
+    // Stores distinct minimum-cost solutions for the current SCC.
+    std::vector<std::vector<int>> optimalSolutions;
+
+    std::size_t solutionLimit = 10;
 
     OptimizationStats stats;
 
@@ -68,7 +76,53 @@ private:
         return cycleEdges;
     }
 
-    // Calculate a lower bound using edge-disjoint cycles
+    // Store a solution if it is optimal and not already present.
+    void recordSolution(
+        double currentCost,
+        const std::vector<int>& selectedEdges
+    ) {
+
+        if (currentCost < minimumCost - COST_EPSILON) {
+
+            minimumCost = currentCost;
+
+            optimalSolutions.clear();
+
+            bestEdges.clear();
+        }
+
+        if (std::fabs(currentCost - minimumCost) > COST_EPSILON) {
+            return;
+        }
+
+        std::vector<int> normalizedSolution = selectedEdges;
+
+        std::sort(
+            normalizedSolution.begin(),
+            normalizedSolution.end()
+        );
+
+        // Avoid storing the same repair set more than once.
+        if (std::find(
+                optimalSolutions.begin(),
+                optimalSolutions.end(),
+                normalizedSolution
+            ) != optimalSolutions.end()) {
+
+            return;
+        }
+
+        if (optimalSolutions.size() < solutionLimit) {
+
+            optimalSolutions.push_back(normalizedSolution);
+        }
+
+        if (bestEdges.empty()) {
+            bestEdges = normalizedSolution;
+        }
+    }
+
+    // Calculate a lower bound using edge-disjoint cycles.
     double calculateLowerBound(const Graph& graph) {
 
         Graph temporaryGraph = graph;
@@ -104,7 +158,7 @@ private:
 
             lowerBound += cheapestCost;
 
-            // Remove all edges belonging to this cycle
+            // Remove all edges belonging to this cycle.
             for (int edgeIndex : cycleEdges) {
                 temporaryGraph.deactivateEdge(edgeIndex);
             }
@@ -113,7 +167,7 @@ private:
         return lowerBound;
     }
 
-    // Branch and Bound search using backtracking
+    // Branch and Bound search using backtracking.
     void search(
         Graph& graph,
         std::vector<int>& selectedEdges,
@@ -130,17 +184,19 @@ private:
 
         ParadoxDetector detector;
 
+        // A solution is valid when no directed cycle remains.
         if (!detector.detectCycle(graph)) {
 
-            if (currentCost < minimumCost) {
-                minimumCost = currentCost;
-                bestEdges = selectedEdges;
-            }
+            // Count every cycle-free repair set reached by the search,
+            // including solutions that are not optimal.
+            ++stats.validSolutionsFound;
+
+            recordSolution(currentCost, selectedEdges);
 
             return;
         }
 
-        // Measure the time spent calculating the lower bound
+        // Measure the time spent calculating the lower bound.
         ++stats.lowerBoundCalculations;
 
         const auto lowerBoundStart =
@@ -156,9 +212,14 @@ private:
                 lowerBoundEnd - lowerBoundStart
             ).count();
 
-        // Prune branches that cannot improve the current solution
-        if (currentCost + lowerBound >= minimumCost) {
+        // Prune only if the branch cannot reach the best cost.
+        // Equality is allowed so alternative optimal solutions
+        // can also be discovered.
+        if (currentCost + lowerBound >
+            minimumCost + COST_EPSILON) {
+
             ++stats.prunedBranches;
+
             return;
         }
 
@@ -174,17 +235,18 @@ private:
             return;
         }
 
-        // Explore cheaper edges first
+        // Explore cheaper edges first.
         std::sort(
             cycleEdges.begin(),
             cycleEdges.end(),
             [&edges](int a, int b) {
+
                 return edges[a].modificationCost <
                        edges[b].modificationCost;
             }
         );
 
-        // Explore each possible edge removal
+        // Explore each possible edge removal.
         for (int edgeIndex : cycleEdges) {
 
             double edgeCost =
@@ -209,22 +271,34 @@ private:
 
 public:
 
-    std::vector<Repair> findBestRepairs(const Graph& graph) {
+    // Find up to maxSolutions distinct minimum-cost repair sets.
+    std::vector<std::vector<Repair>> findAlternativeRepairs(
+        const Graph& graph,
+        std::size_t maxSolutions = 10
+    ) {
 
         stats = OptimizationStats{};
 
-        std::vector<Repair> repairs;
+        if (maxSolutions == 0) {
+            maxSolutions = 1;
+        }
+
+        solutionLimit = maxSolutions;
+
+        std::vector<std::vector<int>> combinedSolutions(1);
 
         const auto& originalEdges = graph.getEdges();
         const auto& originalEvents = graph.getEvents();
 
-        // Step 1: Identify strongly connected components
+        bool foundCyclicComponent = false;
+
+        // Step 1: Identify strongly connected components.
         SCCDetector sccDetector;
 
         const auto& components =
             sccDetector.findSCCs(graph);
 
-        // Step 2: Process each component independently
+        // Step 2: Process each component independently.
         for (const auto& component : components) {
 
             std::unordered_set<int> componentVertices(
@@ -234,7 +308,7 @@ public:
 
             bool isCyclic = component.size() > 1;
 
-            // A single vertex is cyclic only if it has a self-loop
+            // A single vertex is cyclic only if it has a self-loop.
             if (!isCyclic) {
 
                 int vertex = component.front();
@@ -246,6 +320,7 @@ public:
                         edge.destination == vertex) {
 
                         isCyclic = true;
+
                         break;
                     }
                 }
@@ -255,7 +330,9 @@ public:
                 continue;
             }
 
-            // Step 3: Build a smaller graph for this SCC
+            foundCyclicComponent = true;
+
+            // Step 3: Build a smaller graph for this SCC.
             Graph componentGraph;
 
             for (int eventId : component) {
@@ -267,7 +344,7 @@ public:
                 }
             }
 
-            // Maps local edge indices to original graph indices
+            // Maps local edge indices to original graph indices.
             std::vector<int> localToOriginal;
 
             for (int i = 0;
@@ -286,9 +363,12 @@ public:
                 }
             }
 
-            // Step 4: Optimize this component independently
+            // Step 4: Find all stored optimal solutions for this SCC.
             minimumCost = std::numeric_limits<double>::max();
+
             bestEdges.clear();
+
+            optimalSolutions.clear();
 
             std::vector<int> selectedEdges;
 
@@ -299,11 +379,76 @@ public:
                 0
             );
 
-            // Step 5: Map local repairs back to original indices
-            for (int localIndex : bestEdges) {
+            if (optimalSolutions.empty()) {
+                return {};
+            }
 
-                int originalIndex =
-                    localToOriginal[localIndex];
+            // Step 5: Map local solutions to original edge indices.
+            std::vector<std::vector<int>> componentSolutions;
+
+            for (const auto& localSolution : optimalSolutions) {
+
+                std::vector<int> originalSolution;
+
+                for (int localIndex : localSolution) {
+
+                    originalSolution.push_back(
+                        localToOriginal[localIndex]
+                    );
+                }
+
+                std::sort(
+                    originalSolution.begin(),
+                    originalSolution.end()
+                );
+
+                componentSolutions.push_back(originalSolution);
+            }
+
+            // Step 6: Combine solutions from independent SCCs.
+            std::vector<std::vector<int>> nextCombinedSolutions;
+
+            for (const auto& existingSolution : combinedSolutions) {
+
+                for (const auto& componentSolution : componentSolutions) {
+
+                    std::vector<int> combined = existingSolution;
+
+                    combined.insert(
+                        combined.end(),
+                        componentSolution.begin(),
+                        componentSolution.end()
+                    );
+
+                    std::sort(combined.begin(), combined.end());
+
+                    nextCombinedSolutions.push_back(combined);
+
+                    if (nextCombinedSolutions.size() >= maxSolutions) {
+                        break;
+                    }
+                }
+
+                if (nextCombinedSolutions.size() >= maxSolutions) {
+                    break;
+                }
+            }
+
+            combinedSolutions = std::move(nextCombinedSolutions);
+        }
+
+        if (!foundCyclicComponent) {
+            return {};
+        }
+
+        // Step 7: Convert edge-index solutions into Repair objects.
+        std::vector<std::vector<Repair>> alternatives;
+
+        for (const auto& solution : combinedSolutions) {
+
+            std::vector<Repair> repairs;
+
+            for (int originalIndex : solution) {
 
                 const Edge& edge = originalEdges[originalIndex];
 
@@ -317,12 +462,26 @@ public:
                     std::to_string(edge.destination)
                 );
             }
+
+            alternatives.push_back(std::move(repairs));
         }
 
-        return repairs;
+        return alternatives;
     }
 
-    // Return statistics from the most recent optimization run
+    // Existing interface: return one minimum-cost repair solution.
+    std::vector<Repair> findBestRepairs(const Graph& graph) {
+
+        auto alternatives = findAlternativeRepairs(graph, 1);
+
+        if (alternatives.empty()) {
+            return {};
+        }
+
+        return alternatives.front();
+    }
+
+    // Return statistics from the most recent optimization run.
     const OptimizationStats& getStats() const {
         return stats;
     }

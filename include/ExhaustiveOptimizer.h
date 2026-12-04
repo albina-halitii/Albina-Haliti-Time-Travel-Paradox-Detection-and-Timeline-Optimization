@@ -1,4 +1,3 @@
-
 #ifndef EXHAUSTIVE_OPTIMIZER_H
 #define EXHAUSTIVE_OPTIMIZER_H
 
@@ -9,11 +8,23 @@
 #include <vector>
 #include <limits>
 #include <string>
+#include <cstddef>
+
+// Statistics collected during one exhaustive optimization run.
+struct ExhaustiveOptimizationStats {
+    std::size_t searchNodes = 0;
+    std::size_t validSolutionsFound = 0;
+    std::size_t prunedBranches = 0;
+};
 
 class ExhaustiveOptimizer {
 private:
+
     double minimumCost;
+
     std::vector<int> bestEdges;
+
+    ExhaustiveOptimizationStats stats;
 
     void search(
         const Graph& graph,
@@ -22,29 +33,42 @@ private:
         std::vector<int>& selectedEdges,
         double currentCost
     ) {
-        // Prune solutions that are already more expensive
-        if (currentCost >= minimumCost) {
+
+        ++stats.searchNodes;
+
+        // Prune solutions that are already more expensive.
+        if (currentCost > minimumCost) {
+
+            ++stats.prunedBranches;
+
             return;
         }
 
-        // Check whether every cycle has been removed
+        // Check whether every cycle has been removed.
         ParadoxDetector detector;
 
         if (!detector.detectCycle(graph)) {
+
+            // Count every cycle-free repair set reached.
+            ++stats.validSolutionsFound;
+
             minimumCost = currentCost;
+
             bestEdges = selectedEdges;
+
             return;
         }
 
-        // No more edges available
+        // No more edges available.
         if (position >= static_cast<int>(activeEdges.size())) {
             return;
         }
 
         int edgeIndex = activeEdges[position];
 
-        // Option 1: Remove the current edge
+        // Option 1: Remove the current edge.
         Graph modifiedGraph = graph;
+
         modifiedGraph.deactivateEdge(edgeIndex);
 
         selectedEdges.push_back(edgeIndex);
@@ -54,12 +78,13 @@ private:
             activeEdges,
             position + 1,
             selectedEdges,
-            currentCost + graph.getEdges()[edgeIndex].modificationCost
+            currentCost +
+                graph.getEdges()[edgeIndex].modificationCost
         );
 
         selectedEdges.pop_back();
 
-        // Option 2: Keep the current edge
+        // Option 2: Keep the current edge.
         search(
             graph,
             activeEdges,
@@ -70,8 +95,14 @@ private:
     }
 
 public:
+
     std::vector<Repair> findBestRepairs(const Graph& graph) {
+
+        // Reset statistics for every optimization run.
+        stats = ExhaustiveOptimizationStats{};
+
         minimumCost = std::numeric_limits<double>::max();
+
         bestEdges.clear();
 
         std::vector<int> activeEdges;
@@ -79,6 +110,7 @@ public:
         const auto& edges = graph.getEdges();
 
         for (int i = 0; i < static_cast<int>(edges.size()); i++) {
+
             if (edges[i].active) {
                 activeEdges.push_back(i);
             }
@@ -101,6 +133,7 @@ public:
         }
 
         for (int edgeIndex : bestEdges) {
+
             const Edge& edge = edges[edgeIndex];
 
             repairs.emplace_back(
@@ -115,6 +148,11 @@ public:
         }
 
         return repairs;
+    }
+
+    // Return statistics from the most recent optimization run.
+    const ExhaustiveOptimizationStats& getStats() const {
+        return stats;
     }
 };
 
