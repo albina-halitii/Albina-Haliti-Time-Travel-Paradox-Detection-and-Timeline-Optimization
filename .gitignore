@@ -1,0 +1,24 @@
+# Compiled executables
+time_travel
+timeline
+algorithm_stats_comparison
+alternative_test
+memory_benchmark
+optimizer_stats
+overlapping_test
+performance_benchmark
+branch_bound_memory_test
+exhaustive_memory_test
+grandfather_paradox_test
+integrated_validation_test
+large_graph_test
+timeline_validation_test
+
+# Object files
+*.o
+
+# Build directories
+build/
+
+# Backup files
+include/TimelineOptimizer_backup.h
